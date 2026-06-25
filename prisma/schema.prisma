@@ -1,0 +1,175 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/client"
+}
+
+enum OtpStatus {
+  pending
+  verified
+  expired
+  failed
+  blocked
+}
+
+enum MatchStatus {
+  not_open
+  open
+  closed
+  completed
+}
+
+enum DrawStatus {
+  active
+  cancelled
+  replaced
+}
+
+model Customer {
+  id                String            @id @default(uuid())
+  fullName          String            @map("full_name")
+  mobileNumber      String            @map("mobile_number")
+  email             String?
+  billNumber        String            @map("bill_number")
+  consentAccepted   Boolean           @map("consent_accepted")
+  mobileVerified    Boolean           @default(false) @map("mobile_verified")
+  otpVerifiedAt     DateTime?         @map("otp_verified_at")
+  emirate           String
+  city              String
+  area              String
+  latitude          Float?
+  longitude         Float?
+  ipAddress         String            @map("ip_address")
+  deviceInfo        String            @map("device_info")
+  registeredAt      DateTime          @default(now()) @map("registered_at")
+  status            String            @default("active") // "active" | "suspended"
+  passwordHash      String?           @map("password_hash")
+  
+  predictions       Prediction[]
+  winners           Winner[]
+  predictionLogs    PredictionLog[]
+
+  @@unique([mobileNumber, billNumber])
+  @@map("customers")
+}
+
+model OtpVerification {
+  id            String    @id @default(uuid())
+  mobileNumber  String    @map("mobile_number")
+  otpCodeHash   String    @map("otp_code_hash")
+  otpCodePlain  String?   @map("otp_code_plain")
+  expiresAt     DateTime  @map("expires_at")
+  verifiedAt    DateTime? @map("verified_at")
+  attempts      Int       @default(0)
+  status        OtpStatus @default(pending)
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("otp_verifications")
+}
+
+model Match {
+  id                 String       @id @default(uuid())
+  apiMatchId         String?      @map("api_match_id")
+  teamA              String       @map("team_a")
+  teamB              String       @map("team_b")
+  teamAFlag          String?      @map("team_a_flag")
+  teamBFlag          String?      @map("team_b_flag")
+  matchDateTime      DateTime     @map("match_date_time") // Stored in UTC
+  groupName          String?      @map("group_name")
+  stage              String       // e.g. "Group Stage", "Round of 16"
+  venue              String?
+  status             MatchStatus  @default(not_open)
+  teamAScore         Int?         @map("team_a_score")
+  teamBScore         Int?         @map("team_b_score")
+  predictionOpenAt   DateTime     @map("prediction_open_at")
+  predictionCloseAt  DateTime     @map("prediction_close_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  predictions        Prediction[]
+  winners            Winner[]
+
+  @@map("matches")
+}
+
+model Prediction {
+  id                    String      @id @default(uuid())
+  customerId            String      @map("customer_id")
+  matchId               String      @map("match_id")
+  predictedTeamAScore   Int         @map("predicted_team_a_score")
+  predictedTeamBScore   Int         @map("predicted_team_b_score")
+  submittedAt           DateTime    @default(now()) @map("submitted_at")
+  isCorrect             Boolean?    @map("is_correct")
+  status                String      @default("submitted") // "submitted" | "calculated"
+  ipAddress             String      @map("ip_address")
+  deviceInfo            String      @map("device_info")
+
+  customer              Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  match                 Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  winners               Winner[]
+
+  @@unique([customerId, matchId])
+  @@map("predictions")
+}
+
+model Winner {
+  id              String      @id @default(uuid())
+  matchId         String      @map("match_id")
+  customerId      String      @map("customer_id")
+  predictionId    String      @map("prediction_id")
+  drawDate        DateTime    @default(now()) @map("draw_date")
+  selectedByAdmin String      @map("selected_by_admin")
+  prize           String
+  status          DrawStatus  @default(active)
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  match           Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  prediction      Prediction  @relation(fields: [predictionId], references: [id], onDelete: Cascade)
+
+  @@map("winners")
+}
+
+model Admin {
+  id           String     @id @default(uuid())
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         String     @default("admin") // "superadmin" | "admin"
+  status       String     @default("active")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  adminLogs    AdminLog[]
+
+  @@map("admins")
+}
+
+model AdminLog {
+  id        String   @id @default(uuid())
+  adminId   String   @map("admin_id")
+  action    String
+  module    String
+  details   String
+  ipAddress String   @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@map("admin_logs")
+}
+
+model PredictionLog {
+  id         String   @id @default(uuid())
+  customerId String   @map("customer_id")
+  matchId    String   @map("match_id")
+  action     String
+  ipAddress  String   @map("ip_address")
+  deviceInfo String   @map("device_info")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("prediction_logs")
+}
